@@ -1,0 +1,19 @@
+{
+  "name": "cownose",
+  "version": "0.1.0",
+  "description": "Recognise a cow from a photo of its nose, in the browser, offline.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test test/engine.test.mjs test/protocol.test.mjs",
+    "test:app": "node test/app.mjs",
+    "measure:drawn": "node test/measure.mjs --drawn",
+    "measure": "node test/measure.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "sharp": "^0.35.6"
+  }
+}
