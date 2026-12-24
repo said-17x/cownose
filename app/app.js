@@ -67,6 +67,7 @@ const pickers = (then, back) => h('div', {}, h('button', { className: 'go', oncl
 function checkPage() {
   const real = herd.filter((c) => !c.drawn).length;
   show('check', h('h2', {}, 'Whose nose is this?'), h('p', {}, real ? 'Photograph a nose to see which of your animals it is.' : 'Register an animal first. After that, one photo of a nose tells you which animal it is.'),
+    h('p', { className: 'soft' }, 'This is an experiment. It works well on photos from the same sitting, but still misses most animals photographed again on another occasion.'),
     real ? pickers(safely(check), () => go('check')) : h('button', { className: 'go', onclick: () => go('register') }, 'Register an animal'),
     h('h3', {}, 'No cow nearby?'), h('p', { className: 'soft' }, 'Try it with three made-up cows. Their noses are drawn by the computer.'), h('button', { onclick: safely(demo) }, 'Try with drawn noses'));
 }
@@ -77,9 +78,10 @@ async function check({ photo, nose, why }) {
     const pairs = r.ranked[0].pairs;
     show('check', h('p', {}, tag(c.name, true)), h('h2', {}, `This is the nose of ${c.name}`), h('p', {}, `${pairs.length} places in the pattern agree with a photo from when it was registered.`), await proof(photo, c.photos[r.ranked[0].photo], pairs, nose, c.noses[r.ranked[0].photo]),
       h('p', { className: 'soft' }, 'Left: this photo. Right: the registered photo. Lines join the same places. This shows that two photos are of the same nose. It does not prove who owns the animal, and it cannot tell a live nose from a printed photo.'), again(c.drawn));
-  } else if (r.answer === 'none') show('check', h('h2', {}, 'No match'), h('p', {}, 'None of the animals registered on this phone has this nose.'), h('img', { className: 'proof', src: url(photo), alt: 'The photo that was checked' }), again(false), h('button', { onclick: () => registerPage({ photos: [photo], noses: [nose] }) }, 'Register this animal'));
+  } else if (r.answer === 'none') show('check', h('h2', {}, 'No match'), h('p', {}, 'This nose does not look like any animal registered on this phone. That does not make it a new animal: in tests, most photos taken on another occasion than the registration were not recognised. Wipe the nose and try again.'), h('img', { className: 'proof', src: url(photo), alt: 'The photo that was checked' }), again(false), h('button', { onclick: () => registerPage({ photos: [photo], noses: [nose] }) }, 'Register this animal'));
   else unsure(r.why, photo, c && r.why === 'between' ? null : [c, cow(r.other)]);
 }
+/** Another go: back to the drawn noses, or to the start. */
 const again = (drawn) => h('div', { className: 'row' }, h('button', { className: 'go', onclick: () => (drawn ? safely(demo)() : go('check')) }, 'Check another'));
 function unsure(why, photo, two) { const [title, text] = advice[why]; show('check', h('h2', {}, 'Can’t tell'), h('p', {}, h('strong', {}, `${title}. `), text), two && h('p', {}, two.filter(Boolean).flatMap((c) => [tag(c.name), ' '])), h('img', { className: 'proof', src: url(photo), alt: 'The photo that was checked' }), pickers(safely(check), () => go('check'))); }
 async function proof(a, b, pairs, na, nb) {

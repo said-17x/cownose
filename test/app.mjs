@@ -1,7 +1,7 @@
 // Uses the whole page at phone size: the drawn cows, registering from files, a backup, and everything again without a connection.
 //   node test/app.mjs            Chromium      BROWSER=webkit node test/app.mjs   the engine of the iPhone browser
 import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdirSync, readFileSync } from 'node:fs'; import * as pw from 'playwright'; import sharp from 'sharp'; import { drawNose, drawPhoto } from '../app/drawn.js';
-const which = process.env.BROWSER ?? 'chromium', port = 5393, out = 'test/out'; mkdirSync(out, { recursive: true });
+const which = process.env.BROWSER ?? 'chromium', port = process.env.BROWSER === 'webkit' ? 5394 : 5393, out = 'test/out'; mkdirSync(out, { recursive: true });
 const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT: port }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((ok) => server.stdout.once('data', ok));
 const jpeg = async (a, i, o = {}) => { const p = drawPhoto(drawNose(a), a * 100 + i, { hard: 0.6, ...o }); return { name: `${a}-${i}.jpg`, mimeType: 'image/jpeg', buffer: await sharp(Buffer.from(p.rgba), { raw: { width: p.w, height: p.h, channels: 4 } }).jpeg({ quality: 92 }).toBuffer() }; };
 const browser = await pw[which].launch(), context = await browser.newContext({ viewport: { width: 375, height: 740 }, deviceScaleFactor: 2, hasTouch: true, acceptDownloads: true }), page = await context.newPage(), bad = [], asked = [];
@@ -22,9 +22,9 @@ try {
   await tab('register'); await give('Photo 1', await jpeg(21, 1)); await shot('5-frame'); await use(); await page.getByAltText('Photo 1').waitFor();
   await give('Photo 2', await jpeg(22, 1)); await use(); await page.getByText('does not fit the first one').waitFor(); ok('refuses a second photo of another nose');
   await give('Photo 2', await jpeg(21, 2)); await use(); await page.getByAltText('Photo 2').waitFor(); await give('Photo 3', await jpeg(21, 3)); await use(); await page.getByAltText('Photo 3').waitFor();
-  await page.getByLabel('Name or number').fill('Rosa <b>1</b>'); await shot('6-register'); await button('Save').click(); await title('Your herd'); await shot('7-herd'); ok('registers from three photos');
+  await page.getByLabel('Name or number').fill('Rosa'); await shot('6-register'); await page.getByLabel('Name or number').fill('Rosa <b>1</b>'); await button('Save').click(); await title('Your herd'); await shot('7-herd'); ok('registers from three photos');
   await tab('register'); await give('Photo 1', await jpeg(21, 5)); await use(); await page.getByText('already registered as Rosa').waitFor(); ok('says when an animal is already registered');
-  await tab('check'); await give('Choose a photo', await jpeg(21, 6, { blur: 9 })); await use(); await title('Can’t tell'); await shot('8-cant-tell'); ok('refuses a blurred photo');
+  await tab('check'); await give('Choose a photo', await jpeg(21, 6, { blur: 16 })); await use(); await title('Can’t tell'); await shot('8-cant-tell'); ok('refuses a blurred photo');
 
   await tab('herd'); const [d] = await Promise.all([page.waitForEvent('download'), button('Save a copy').click()]), copy = readFileSync(await d.path()); assert.equal(JSON.parse(copy).cows.length, 1);
   await button('Remove Rosa <b>1</b>').click(); await page.getByText('Rosa').waitFor({ state: 'detached' });

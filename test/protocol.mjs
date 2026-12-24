@@ -55,12 +55,22 @@ export function chooseMarks(rows) {
 }
 
 /**
- * One animal under two names in the photo set, seen by eye: the same pieces of straw lie in the same spots in both. Left out of the
- * second count, never out of the first. [folder left out, the same animal, photo of the one, photo of the other]
+ * One animal under two names in the photo set, seen by eye: the same straw, stains, freckles or cracks in the same spots. The matching
+ * pointed them out, so they were found after the scores were known. That is why both counts are published: they are left out of the
+ * second count, never out of the first. The other wrong pairs in the final part scored 24 or less. [folder left out, the same animal, photo of the one, photo of the other]
  */
 export const TWICE = [
   ['cattle_5508', 'cattle_4613', 'DSCF0299', 'DSCF0334'],
   ['cattle_5816', 'cattle_5132', 'DSCF7742', 'DSCF7743'],
+  // the final part
+  ['cattle_6283', 'cattle_1900', 'DSCF6810', 'DSCF6809'],
+  ['cattle_2100', 'cattle_2000', 'DSCF8473', 'DSCF8496'],
+  ['cattle_8095', 'cattle_2000', 'DSCF8497', 'DSCF8496'],
+  ['cattle_3300', 'cattle_2710', 'DSCF1723', 'DSCF1736'],
+  ['cattle_6012', 'cattle_5408', 'DSCF1015', 'DSCF1016'],
+  ['cattle_5407', 'cattle_6011', 'DSCF1007', 'DSCF1006'], // and its photo DSCF1037 shows the animal of cattle_5408
+  ['cattle_6278', 'cattle_3400', 'DSCF7939', 'DSCF7952'],
+  ['cattle_2700', 'cattle_4680', 'DSCF1278', 'DSCF1249'],
 ];
 const out = new Set(TWICE.map((t) => t[0]));
 export const once = (rows) => rows.filter((r) => !out.has(r.animal)).map((r) => ({ ...r, ranked: r.ranked.filter((c) => !out.has(c.id)) }));
