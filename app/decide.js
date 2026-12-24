@@ -2,15 +2,14 @@
 import { compare } from './nose.js';
 
 /** Where the answers change. Chosen on the practice animals only; see test/protocol.mjs. */
-export const MARKS = { match: 20, none: 10, sharp: 0.22, places: 120, contrast: 4, dark: 18, light: 235 };
+export const MARKS = { match: 26, none: 16, places: 130, contrast: 4, dark: 18, light: 235 };
 
 /** Why a photo is not good enough to answer from, or null. */
 export function trouble(q, m = MARKS) {
   if (q.light < m.dark) return 'dark';
   if (q.light > m.light) return 'bright';
   if (q.contrast < m.contrast) return 'flat';
-  if (q.sharp < m.sharp) return 'blurred';
-  if (q.places < m.places) return 'empty';
+  if (q.places < m.places) return 'blurred'; // out of focus, moved, or covered
   return null;
 }
 

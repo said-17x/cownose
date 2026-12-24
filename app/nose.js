@@ -1,30 +1,49 @@
 // Reads the pattern of a nose from a photo, and compares two patterns. Plain JavaScript, no model and no packages.
 //
-// 1. The photo is made grey and small, and light and shade are evened out.
+// 1. The photo is made grey and small, small drops and glints are smoothed away, and light and shade are evened out.
 // 2. It looks for bumps and junctions that stand out at their own size, and describes the ridges around each one
 //    (the SIFT method, Lowe 2004; its patent ended in 2020).
 // 3. Two photos show the same nose when many of those places look alike AND lie in the same arrangement.
-//    The score is the number of places that agree on both.
+//    Once a rough fit is found it looks again, more closely, at where each place should be. To take away luck, it does the
+//    same with one nose pushed aside, and counts only what is above that. The score is the number of places that agree.
 
-export const SIZE = 512;      // longest side the photo is reduced to
+export const SIZE = 512;      // longest side of the photo as it is read
 const MOST = 700;             // places kept per photo
 const PER_CELL = 18;          // and per cell of an 8 x 8 grid, so that one shiny patch cannot use them all up
 const OCTAVES = 4, STEPS = 3, SIGMA = 1.6;
 
-/** Grey, with each output pixel the average of the input pixels it covers. */
-export function shrink(rgba, w, h, size = SIZE) {
-  const k = Math.min(1, size / Math.max(w, h)), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
-  const out = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) {
-    const y0 = Math.floor(y * h / H), y1 = Math.max(y0 + 1, Math.floor((y + 1) * h / H));
-    for (let x = 0; x < W; x++) {
-      const x0 = Math.floor(x * w / W), x1 = Math.max(x0 + 1, Math.floor((x + 1) * w / W));
-      let s = 0;
-      for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const p = (j * w + i) * 4; s += 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2]; }
-      out[y * W + x] = s / ((y1 - y0) * (x1 - x0));
-    }
+/** Makes a row of numbers longer or shorter: which old ones each new one is made of, and how much of each. */
+function weights(from, to) {
+  const k = from / to, r = Math.max(1, k), out = [];
+  for (let i = 0; i < to; i++) { const c = (i + 0.5) * k - 0.5, a = Math.max(0, Math.ceil(c - r)), b = Math.min(from - 1, Math.floor(c + r)), f = new Float32Array(b - a + 1); let sum = 0; for (let j = a; j <= b; j++) sum += f[j - a] = Math.max(1e-6, 1 - Math.abs(j - c) / r); for (let j = 0; j < f.length; j++) f[j] /= sum; out.push([a, f]); }
+  return out;
+}
+/** Grey, with the longest side always the same, for large and small photos alike. */
+export function resize(rgba, w, h, size = SIZE) {
+  const k = size / Math.max(w, h), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)), X = weights(w, W), Y = weights(h, H), mid = new Float32Array(W * h), out = new Float32Array(W * H), row = new Float32Array(w);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0, p = y * w * 4; x < w; x++, p += 4) row[x] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+    for (let x = 0; x < W; x++) { const [a, f] = X[x]; let v = 0; for (let j = 0; j < f.length; j++) v += f[j] * row[a + j]; mid[y * W + x] = v; }
   }
+  for (let y = 0; y < H; y++) { const [a, f] = Y[y]; for (let j = 0; j < f.length; j++) { const o = (a + j) * W, t = y * W; for (let x = 0; x < W; x++) out[t + x] += f[j] * mid[o + x]; } }
   return { w: W, h: H, px: out };
+}
+
+/**
+ * Smooths away sweat drops, glints and bits of straw: each pixel becomes the 9th darkest of 25 around it.
+ * Drops are in other spots an hour later. Without this step, photos from one sitting match by their drops instead of their skin.
+ */
+function wipe({ w, h, px }) {
+  const out = px.slice(), low = new Float32Array(9);
+  for (let y = 4; y < h - 4; y++) for (let x = 4; x < w - 4; x++) {
+    let n = 0;
+    for (let j = -4; j <= 4; j += 2) for (let i = -4; i <= 4; i += 2) {
+      const v = px[(y + j) * w + x + i]; if (n === 9 && v >= low[8]) continue;
+      let k = n < 9 ? n++ : 8; while (k > 0 && low[k - 1] > v) { low[k] = low[k - 1]; k--; } low[k] = v;
+    }
+    out[y * w + x] = low[8];
+  }
+  return { w, h, px: out };
 }
 
 /** Takes away slow changes of light and brings faint and strong ridges to the same strength. */
@@ -141,11 +160,8 @@ export function sketch(desc) {
  * Gives { w, h, n, at: x, y, size, direction of each place, desc, bits, quality }.
  */
 export function readNose(rgba, w, h) {
-  const small = shrink(rgba, w, h), flat = even(small);
+  const small = resize(rgba, w, h), flat = even(wipe(small));
   let light = 0; for (const v of small.px) light += v; light /= small.px.length;
-  // fine detail set against coarse detail: falls when the photo is out of focus or moved
-  const g1 = blur(flat, 0.8), g2 = blur(flat, 1.6), g4 = blur(flat, 3.2), g8 = blur(flat, 6.4); let fine = 0, coarse = 0;
-  for (let p = 0; p < flat.px.length; p++) { fine += (g1.px[p] - g2.px[p]) ** 2; coarse += (g4.px[p] - g8.px[p]) ** 2; }
 
   const found = [], stacks = []; let base = blur(flat, Math.sqrt(SIGMA ** 2 - 0.25));
   for (let o = 0; o < OCTAVES && Math.min(base.w, base.h) > 24; o++) {
@@ -159,7 +175,7 @@ export function readNose(rgba, w, h) {
   const all = []; for (const f of kept) for (const a of directions(stacks[f.octave][f.layer], f.x, f.y, f.sigma)) all.push([f, a]);
   const n = all.length, at = new Float32Array(n * 4), desc = new Uint8Array(n * 128);
   all.forEach(([f, a], i) => { const k = 2 ** f.octave; at.set([f.x * k, f.y * k, f.sigma * k, a], i * 4); describe(stacks[f.octave][f.layer], f.x, f.y, f.sigma, a, desc, i * 128); });
-  return { w: flat.w, h: flat.h, n, at, desc, bits: sketch(desc), quality: { places: kept.length, light, contrast: flat.contrast, sharp: Math.sqrt(fine / (coarse || 1)) } };
+  return { w: flat.w, h: flat.h, n, at, desc, bits: sketch(desc), quality: { places: kept.length, light, contrast: flat.contrast } };
 }
 
 const ones = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
@@ -170,8 +186,8 @@ function alike(a, b, ratio) {
   for (let i = 0; i < a.n; i++) {
     const a0 = A[i * 4], a1 = A[i * 4 + 1], a2 = A[i * 4 + 2], a3 = A[i * 4 + 3], p = i * 128; let best = 1e9, next = 1e9, who = -1;
     for (let j = 0; j < b.n; j++) {
-      const q = j * 4; if (ones(a0 ^ B[q]) + ones(a1 ^ B[q + 1]) + ones(a2 ^ B[q + 2]) + ones(a3 ^ B[q + 3]) > 44) continue;
-      let d = 0; const r = j * 128; for (let k = 0; k < 128; k++) { const e = da[p + k] - db[r + k]; d += e * e; }
+      const q = j * 4, first = ones(a0 ^ B[q]) + ones(a1 ^ B[q + 1]); if (first > 30 || first + ones(a2 ^ B[q + 2]) + ones(a3 ^ B[q + 3]) > 44) continue;
+      let d = 0; const r = j * 128; for (let k = 0; k < 128 && d < next; k += 16) for (let l = k; l < k + 16; l++) { const e = da[p + l] - db[r + l]; d += e * e; }
       if (d < best) {
         // a second direction of the same place is not a rival
         if (who < 0 || Math.abs(b.at[who * 4] - b.at[q]) + Math.abs(b.at[who * 4 + 1] - b.at[q + 1]) > 3) next = best;
@@ -198,11 +214,26 @@ function fit(a, b, pairs) {
 /** Only what a person holding a phone can cause: some turn, some distance, a slanted view. */
 function possible(m) { if (!m) return false; const [p, q, , r, s] = m, det = p * s - q * r; if (det < 0.12 || det > 8) return false; const f = p * p + q * q + r * r + s * s, big = Math.sqrt((f + Math.sqrt(Math.max(0, f * f - 4 * det * det))) / 2); return big * big / det < 2.2 && Math.abs(Math.atan2(r - q, p + s)) < 1.05; }
 
+/** With b laid over a by m and then pushed aside by (sx, sy): the places that look alike right where they should be. */
+function closer(a, b, m, sx, sy, size) {
+  const A = a.at, B = b.at, scale = Math.sqrt(Math.abs(m[0] * m[4] - m[1] * m[3])), turn = Math.atan2(m[3] - m[1], m[0] + m[4]), reach = 0.02 * size, hit = new Map();
+  for (let i = 0; i < a.n; i++) {
+    const x = A[i * 4], y = A[i * 4 + 1], X = m[0] * x + m[1] * y + m[2] + sx, Y = m[3] * x + m[4] * y + m[5] + sy; let best = 80000, who = -1;
+    for (let j = 0; j < b.n; j++) {
+      if (Math.abs(B[j * 4] - X) > reach || Math.abs(B[j * 4 + 1] - Y) > reach) continue;
+      let d = B[j * 4 + 3] - A[i * 4 + 3] - turn; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; const k = B[j * 4 + 2] / A[i * 4 + 2] / scale; if (Math.abs(d) > 0.5 || k > 1.6 || k < 0.62) continue;
+      let s = 0; for (let l = 0; l < 128 && s < best; l++) { const e = a.desc[i * 128 + l] - b.desc[j * 128 + l]; s += e * e; } if (s < best) { best = s; who = j; }
+    }
+    if (who >= 0) hit.set(Math.round(B[who * 4] / 4) * 1000 + Math.round(B[who * 4 + 1] / 4), [x, y, B[who * 4], B[who * 4 + 1]]);
+  }
+  return [...hit.values()];
+}
+
 /**
  * Compares two noses. score: how many places look alike and lie in the same arrangement.
  * pairs: those places, as [x, y in a, x, y in b], to draw them.
  */
-export function compare(a, b, ratio = 0.86) {
+export function compare(a, b, ratio = 0.9) {
   const maybe = alike(a, b, ratio), size = Math.max(b.w, b.h), A = a.at, B = b.at; if (maybe.length < 4) return { score: 0, pairs: [] };
   const agree = (m, within) => {
     const scale = Math.sqrt(Math.abs(m[0] * m[4] - m[1] * m[3])), turn = Math.atan2(m[3] - m[1], m[0] + m[4]), t2 = (within * size) ** 2, out = [];
@@ -227,5 +258,7 @@ export function compare(a, b, ratio = 0.86) {
   // each place counts once, on both sides
   const pairs = [], near = (x, y, X, Y) => Math.abs(x - X) + Math.abs(y - Y) < 4;
   for (const [i, j] of best.sort((p, q) => p[2] - q[2])) { const e = [A[i * 4], A[i * 4 + 1], B[j * 4], B[j * 4 + 1]]; if (!pairs.some((p) => near(p[0], p[1], e[0], e[1]) || near(p[2], p[3], e[2], e[3]))) pairs.push(e); }
-  return { score: pairs.length < 4 ? 0 : pairs.length, pairs };
+  const m = best.length >= 6 && fit(a, b, best); if (!m || !possible(m)) return { score: pairs.length < 4 ? 0 : pairs.length, pairs };
+  const again = closer(a, b, m, 0, 0, size); let luck = 0; for (let k = 0; k < 8 && again.length - luck > pairs.length; k++) luck = Math.max(luck, closer(a, b, m, Math.cos(k * Math.PI / 4) * 0.05 * size, Math.sin(k * Math.PI / 4) * 0.05 * size, size).length);
+  return again.length - luck > pairs.length ? { score: again.length - luck, pairs: again } : { score: pairs.length, pairs };
 }

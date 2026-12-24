@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The page may only talk to its own address, so photos cannot be sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Recognise a cow from a photo of its nose. Works offline, photos stay on your phone.">
+<meta name="theme-color" content="#ffce1f">
+<title>cownose</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>cownose</h1><p id="offline" role="status"></p></header>
+<main id="main" tabindex="-1"></main>
+<nav aria-label="Pages">
+  <button data-go="check">Check</button><button data-go="register">Register</button><button data-go="herd">Herd <span id="count"></span></button>
+</nav>
+<input id="file" type="file" accept="image/*" hidden>
+<input id="backup" type="file" accept=".json,application/json" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
